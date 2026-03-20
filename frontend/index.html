@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Dashboard</h1>
+        <div class="topbar-breadcrumb">
+          <span id="db-status" class="badge badge-info badge-no-dot" style="font-size:11px">Connecting…</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-default btn-sm" onclick="loadStats()">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" style="width:12px;height:12px">
+            <path d="M13.5 8A5.5 5.5 0 112.5 8"/>
+            <path d="M13.5 4v4h-4"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- Stat Cards -->
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+        <div class="stat-card"><div class="skeleton" style="height:14px;width:60%;margin-bottom:8px"></div><div class="skeleton" style="height:28px;width:40%"></div></div>
+      </div>
+
+      <!-- Bottom grid -->
+      <div class="dashboard-grid">
+        <!-- Recent Purchases -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Recent Purchases</div>
+              <div class="card-subtitle">Last 5 transactions</div>
+            </div>
+            <a href="purchases.html" class="btn btn-ghost btn-sm">View all →</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ingredient</th>
+                  <th>Supplier</th>
+                  <th>Qty</th>
+                  <th class="th-right">Total</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody id="recent-purchases-body">
+                <tr class="loading-rows"><td colspan="5"><div class="page-loading"><div class="spinner"></div></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Low Stock Alerts -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Stock Alerts</div>
+              <div class="card-subtitle">Items at or below reorder level</div>
+            </div>
+            <a href="stock.html" class="btn btn-ghost btn-sm">Manage →</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ingredient</th>
+                  <th>Category</th>
+                  <th class="th-right">Available</th>
+                  <th class="th-right">Reorder</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="low-stock-body">
+                <tr class="loading-rows"><td colspan="5"><div class="page-loading"><div class="spinner"></div></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+async function loadStats() {
+  const statusEl = document.getElementById('db-status');
+  try {
+    const s = await api.get('/stats');
+
+    statusEl.className = 'badge badge-ok badge-no-dot';
+    statusEl.textContent = 'Connected';
+
+    document.getElementById('stats-grid').innerHTML = `
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-blue">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M2 8h8M2 12h10"/></svg>
+        </div>
+        <div class="stat-card-label">Categories</div>
+        <div class="stat-card-value">${s.totalCategories}</div>
+        <div class="stat-card-sub">ingredient groups</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-purple">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1v4M6 5h4c0 3-1 5-2 6S6 8 6 5z"/></svg>
+        </div>
+        <div class="stat-card-label">Ingredients</div>
+        <div class="stat-card-value">${s.totalIngredients}</div>
+        <div class="stat-card-sub">tracked items</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-orange">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1" y="5" width="10" height="8" rx="1"/><path d="M11 7l3 2v4h-3"/></svg>
+        </div>
+        <div class="stat-card-label">Suppliers</div>
+        <div class="stat-card-value">${s.totalSuppliers}</div>
+        <div class="stat-card-sub">active vendors</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-green">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 2h2l2 7h7l2-5H5"/></svg>
+        </div>
+        <div class="stat-card-label">Purchases</div>
+        <div class="stat-card-value">${s.totalPurchases}</div>
+        <div class="stat-card-sub">total orders</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-amber">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2L14 13H2L8 2z"/></svg>
+        </div>
+        <div class="stat-card-label">Low Stock</div>
+        <div class="stat-card-value ${s.lowStockCount > 0 ? 'warning' : ''}">${s.lowStockCount}</div>
+        <div class="stat-card-sub">below reorder level</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-icon stat-icon-red">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </div>
+        <div class="stat-card-label">Out of Stock</div>
+        <div class="stat-card-value ${s.outOfStockCount > 0 ? 'danger' : ''}">${s.outOfStockCount}</div>
+        <div class="stat-card-sub">zero quantity</div>
+      </div>
+    `;
+
+    const rpBody = document.getElementById('recent-purchases-body');
+    rpBody.innerHTML = s.recentPurchases.length
+      ? s.recentPurchases.map(r => `
+          <tr>
+            <td><span class="fw-500">${r.Ingredient_Name}</span><br><span class="text-muted" style="font-size:11px">${r.Unit}</span></td>
+            <td class="td-muted">${r.Supplier_Name}</td>
+            <td class="td-mono">${fmtNum(r.Quantity, 2)}</td>
+            <td class="td-right cost-cell">${fmtCurrency(r.Total_Cost)}</td>
+            <td class="td-muted" style="font-size:11.5px">${fmtDate(r.Purchase_Date)}</td>
+          </tr>`).join('')
+      : emptyState('No purchases yet', 'Add your first purchase to see it here');
+
+    const lsBody = document.getElementById('low-stock-body');
+    lsBody.innerHTML = s.lowStockItems.length
+      ? s.lowStockItems.map(r => `
+          <tr class="${r.Status === 'Out' ? 'row-out' : 'row-low'}">
+            <td class="fw-500">${r.Ingredient_Name}</td>
+            <td class="td-muted">${r.Category_Name || '—'}</td>
+            <td class="td-right td-mono">${fmtNum(r.Available_Quantity, 2)} <span class="text-muted">${r.Unit}</span></td>
+            <td class="td-right td-mono">${fmtNum(r.Reorder_Level, 2)}</td>
+            <td>${statusBadge(r.Status)}</td>
+          </tr>`).join('')
+      : emptyState('All stock levels OK', 'No items are below their reorder threshold');
+
+  } catch(e) {
+    statusEl.className = 'badge badge-out badge-no-dot';
+    statusEl.textContent = 'Disconnected';
+    showToast('Failed to load dashboard: ' + e.message, 'error');
+  }
+}
+
+loadStats();
+</script>
+</body>
+</html>

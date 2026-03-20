@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Purchases — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Purchases</h1>
+      </div>
+      <div class="topbar-right">
+        <span id="total-cost-badge" class="badge badge-info badge-no-dot" style="font-size:12px;font-family:var(--font-mono)"></span>
+        <button class="btn btn-primary" id="add-btn">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+          Record Purchase
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+              <input type="text" class="search-input" id="search" placeholder="Search ingredient or supplier…">
+            </div>
+            <select class="filter-select" id="supplier-filter">
+              <option value="">All suppliers</option>
+            </select>
+            <input type="date" class="filter-select" id="date-from" title="From date">
+            <input type="date" class="filter-select" id="date-to" title="To date">
+            <span class="text-muted" id="count-label" style="font-size:12px"></span>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-ghost btn-sm" onclick="clearFilters()">Clear filters</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px">ID</th>
+                <th>Ingredient</th>
+                <th>Supplier</th>
+                <th class="th-right">Qty</th>
+                <th class="th-right">Price/Unit</th>
+                <th class="th-right">Total Cost</th>
+                <th>Date</th>
+                <th class="th-right" style="width:100px">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allData = [];
+let ingredients = [];
+let suppliers = [];
+const dataMap = new Map();
+
+// BUG FIX: MySQL DATE columns arrive as "2025-01-03T00:00:00.000Z".
+// Parsing with new Date() interprets this as UTC midnight which shifts
+// the date back one day in IST (+5:30). Slicing to "YYYY-MM-DD" and
+// using the date-parts directly avoids the timezone offset entirely.
+function fmtPurchaseDate(raw) {
+  if (!raw) return '—';
+  const d = raw.split('T')[0]; // "2025-01-03"
+  const [y, m, day] = d.split('-');
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${parseInt(day)} ${months[parseInt(m) - 1]} ${y}`;
+}
+
+function getPurchaseDateStr(raw) {
+  if (!raw) return '';
+  return raw.split('T')[0]; // "2025-01-03" for comparisons and input[type=date]
+}
+
+async function load() {
+  document.getElementById('table-body').innerHTML = skeletonRows(8);
+  try {
+    [allData, ingredients, suppliers] = await Promise.all([
+      api.get('/purchases/detailed'),
+      api.get('/ingredients'),
+      api.get('/suppliers')
+    ]);
+
+    dataMap.clear();
+    allData.forEach(r => dataMap.set(r.Purchase_ID, r));
+
+    const sf = document.getElementById('supplier-filter');
+    sf.querySelectorAll('option:not([value=""])').forEach(o => o.remove());
+    suppliers.forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.Supplier_ID;
+      o.textContent = s.Supplier_Name;
+      sf.appendChild(o);
+    });
+
+    applyFilters();
+  } catch(e) {
+    showToast('Failed to load purchases: ' + e.message, 'error');
+    document.getElementById('table-body').innerHTML = emptyState('Failed to load', e.message);
+  }
+}
+
+function render(data) {
+  const tbody = document.getElementById('table-body');
+  document.getElementById('count-label').textContent = `${data.length} record${data.length !== 1 ? 's' : ''}`;
+
+  const totalCost = data.reduce((acc, r) => acc + parseFloat(r.Total_Cost || 0), 0);
+  const badge = document.getElementById('total-cost-badge');
+  badge.textContent = data.length ? `Total: ${fmtCurrency(totalCost)}` : '';
+
+  tbody.innerHTML = data.length
+    ? data.map(r => `
+        <tr>
+          <td class="id-cell">#${r.Purchase_ID}</td>
+          <td>
+            <span class="fw-500">${r.Ingredient_Name}</span>
+            <span class="text-muted" style="font-size:11px"> · ${r.Unit}</span>
+          </td>
+          <td class="td-muted">${r.Supplier_Name}</td>
+          <td class="td-right td-mono">${fmtNum(r.Quantity, 2)}</td>
+          <td class="td-right td-mono td-muted">${fmtCurrency(r.Price_Per_Unit)}</td>
+          <td class="td-right cost-cell">${fmtCurrency(r.Total_Cost)}</td>
+          <td class="td-muted" style="font-size:12px">${fmtPurchaseDate(r.Purchase_Date)}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit" onclick="openEdit(${r.Purchase_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 2l3 3-9 9H2v-3L11 2z"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-sm btn-icon" title="Delete" onclick="doDelete(${r.Purchase_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h4M2 4h12M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`).join('')
+    : emptyState('No purchases found', 'Adjust filters or record a new purchase');
+}
+
+function buildForm(data = {}) {
+  const ingOpts = ingredients.map(i =>
+    `<option value="${i.Ingredient_ID}" ${data.Ingredient_ID == i.Ingredient_ID ? 'selected' : ''}>${i.Ingredient_Name} (${i.Unit})</option>`
+  ).join('');
+  const supOpts = suppliers.map(s =>
+    `<option value="${s.Supplier_ID}" ${data.Supplier_ID == s.Supplier_ID ? 'selected' : ''}>${s.Supplier_Name}</option>`
+  ).join('');
+  const today   = new Date().toISOString().split('T')[0];
+  const dateVal = data.Purchase_Date ? getPurchaseDateStr(data.Purchase_Date) : today;
+  return `
+    <div class="form-group">
+      <label class="form-label">Ingredient <span class="required">*</span></label>
+      <select class="form-control" id="f-ing"><option value="">Select ingredient…</option>${ingOpts}</select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Supplier <span class="required">*</span></label>
+      <select class="form-control" id="f-sup"><option value="">Select supplier…</option>${supOpts}</select>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Quantity <span class="required">*</span></label>
+        <input type="number" class="form-control" id="f-qty" value="${data.Quantity || ''}" placeholder="0.00" min="0.01" step="0.01">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Price per Unit (₹)</label>
+        <input type="number" class="form-control" id="f-price" value="${data.Price_Per_Unit || '0'}" placeholder="0.00" min="0" step="0.01">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Purchase Date <span class="required">*</span></label>
+      <input type="date" class="form-control" id="f-date" value="${dateVal}">
+    </div>`;
+}
+
+document.getElementById('add-btn').onclick = () => openModal({
+  title: 'Record Purchase',
+  body: buildForm(),
+  submitLabel: 'Record',
+  onSubmit: async () => {
+    const ing   = document.getElementById('f-ing').value;
+    const sup   = document.getElementById('f-sup').value;
+    const qty   = document.getElementById('f-qty').value;
+    const price = document.getElementById('f-price').value;
+    const date  = document.getElementById('f-date').value;
+    if (!ing || !sup || !qty || !date) { showToast('Fill in all required fields', 'warning'); return; }
+    if (parseFloat(qty) <= 0) { showToast('Quantity must be greater than zero', 'warning'); return; }
+    await api.post('/purchases', {
+      Ingredient_ID:  parseInt(ing),
+      Supplier_ID:    parseInt(sup),
+      Quantity:       parseFloat(qty),
+      Price_Per_Unit: parseFloat(price || 0),
+      Purchase_Date:  date
+    });
+    closeModal();
+    showToast('Purchase recorded — stock updated automatically', 'success');
+    load();
+  }
+});
+
+function openEdit(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  openModal({
+    title: 'Edit Purchase',
+    body: buildForm(row),
+    submitLabel: 'Update',
+    onSubmit: async () => {
+      const ing   = document.getElementById('f-ing').value;
+      const sup   = document.getElementById('f-sup').value;
+      const qty   = document.getElementById('f-qty').value;
+      const price = document.getElementById('f-price').value;
+      const date  = document.getElementById('f-date').value;
+      if (!ing || !sup || !qty || !date) { showToast('Fill in all required fields', 'warning'); return; }
+      await api.put(`/purchases/${id}`, {
+        Ingredient_ID:  parseInt(ing),
+        Supplier_ID:    parseInt(sup),
+        Quantity:       parseFloat(qty),
+        Price_Per_Unit: parseFloat(price || 0),
+        Purchase_Date:  date
+      });
+      closeModal();
+      showToast('Purchase updated', 'success');
+      load();
+    }
+  });
+}
+
+function doDelete(id) {
+  confirmDelete(`Purchase #${id}`, async () => {
+    await api.del(`/purchases/${id}`);
+    showToast('Purchase deleted', 'success');
+    load();
+  });
+}
+
+function applyFilters() {
+  const q     = document.getElementById('search').value.toLowerCase();
+  const supId = document.getElementById('supplier-filter').value;
+  const from  = document.getElementById('date-from').value;
+  const to    = document.getElementById('date-to').value;
+
+  render(allData.filter(r => {
+    const dateStr = getPurchaseDateStr(r.Purchase_Date);
+    return (
+      (!q     || r.Ingredient_Name.toLowerCase().includes(q) || r.Supplier_Name.toLowerCase().includes(q)) &&
+      (!supId || r.Supplier_ID == supId) &&
+      (!from  || dateStr >= from) &&
+      (!to    || dateStr <= to)
+    );
+  }));
+}
+
+function clearFilters() {
+  document.getElementById('search').value = '';
+  document.getElementById('supplier-filter').value = '';
+  document.getElementById('date-from').value = '';
+  document.getElementById('date-to').value = '';
+  render(allData);
+}
+
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('supplier-filter').addEventListener('change', applyFilters);
+document.getElementById('date-from').addEventListener('change', applyFilters);
+document.getElementById('date-to').addEventListener('change', applyFilters);
+
+load();
+</script>
+</body>
+</html>

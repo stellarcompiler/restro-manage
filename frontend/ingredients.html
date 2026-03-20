@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ingredients — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Ingredients</h1>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-primary" id="add-btn">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+          Add Ingredient
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+              <input type="text" class="search-input" id="search" placeholder="Search ingredients…">
+            </div>
+            <select class="filter-select" id="cat-filter">
+              <option value="">All categories</option>
+            </select>
+            <span class="text-muted" id="count-label" style="font-size:12px"></span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px">ID</th>
+                <th>Name</th>
+                <th>Category</th>
+                <th>Unit</th>
+                <th class="th-right">In Stock</th>
+                <th class="th-right">Reorder At</th>
+                <th class="th-center">Status</th>
+                <th class="th-right" style="width:100px">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allData = [];
+let categories = [];
+const dataMap = new Map();
+
+function esc(str) {
+  return String(str || '').replace(/"/g, '&quot;');
+}
+
+async function load() {
+  document.getElementById('table-body').innerHTML = skeletonRows(8);
+  try {
+    [allData, categories] = await Promise.all([
+      api.get('/ingredients/detailed'),
+      api.get('/categories')
+    ]);
+
+    dataMap.clear();
+    allData.forEach(r => dataMap.set(r.Ingredient_ID, r));
+
+    const catFilter = document.getElementById('cat-filter');
+    catFilter.querySelectorAll('option:not([value=""])').forEach(o => o.remove());
+    categories.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c.Category_ID;
+      o.textContent = c.Category_Name;
+      catFilter.appendChild(o);
+    });
+
+    render(allData);
+  } catch(e) {
+    showToast('Failed to load ingredients: ' + e.message, 'error');
+    document.getElementById('table-body').innerHTML = emptyState('Failed to load', e.message);
+  }
+}
+
+function getStatus(row) {
+  const qty = parseFloat(row.Available_Quantity);
+  const lvl = parseFloat(row.Reorder_Level);
+  if (qty === 0) return 'Out';
+  if (qty <= lvl) return 'Low';
+  return 'OK';
+}
+
+function render(data) {
+  const tbody = document.getElementById('table-body');
+  document.getElementById('count-label').textContent = `${data.length} record${data.length !== 1 ? 's' : ''}`;
+  tbody.innerHTML = data.length
+    ? data.map(r => {
+        const status   = r.Available_Quantity !== null ? getStatus(r) : null;
+        const rowClass = status === 'Out' ? 'row-out' : status === 'Low' ? 'row-low' : '';
+        return `
+        <tr class="${rowClass}">
+          <td class="id-cell">#${r.Ingredient_ID}</td>
+          <td class="fw-500">${r.Ingredient_Name}</td>
+          <td><span class="badge badge-info badge-no-dot" style="font-size:11px">${r.Category_Name || '—'}</span></td>
+          <td class="td-mono td-muted">${r.Unit}</td>
+          <td class="td-right td-mono">${r.Available_Quantity !== null ? fmtNum(r.Available_Quantity, 2) : '—'}</td>
+          <td class="td-right td-mono td-muted">${r.Reorder_Level !== null ? fmtNum(r.Reorder_Level, 2) : '—'}</td>
+          <td class="td-center">${status ? statusBadge(status) : '<span class="text-muted">—</span>'}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit" onclick="openEdit(${r.Ingredient_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 2l3 3-9 9H2v-3L11 2z"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-sm btn-icon" title="Delete" onclick="doDelete(${r.Ingredient_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h4M2 4h12M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('')
+    : emptyState('No ingredients found', 'Try adjusting your filters or add a new ingredient');
+}
+
+function buildForm(data = {}) {
+  const catOptions = categories.map(c =>
+    `<option value="${c.Category_ID}" ${data.Category_ID == c.Category_ID ? 'selected' : ''}>${c.Category_Name}</option>`
+  ).join('');
+  return `
+    <div class="form-group">
+      <label class="form-label">Ingredient Name <span class="required">*</span></label>
+      <input type="text" class="form-control" id="f-name" value="${esc(data.Ingredient_Name)}" placeholder="e.g. Tomato" maxlength="100">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Category <span class="required">*</span></label>
+        <select class="form-control" id="f-cat"><option value="">Select…</option>${catOptions}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unit <span class="required">*</span></label>
+        <input type="text" class="form-control" id="f-unit" value="${esc(data.Unit)}" placeholder="kg / litre / piece" maxlength="20">
+      </div>
+    </div>`;
+}
+
+document.getElementById('add-btn').onclick = () => openModal({
+  title: 'New Ingredient',
+  body: buildForm(),
+  submitLabel: 'Create',
+  onSubmit: async () => {
+    const name = document.getElementById('f-name').value.trim();
+    const cat  = document.getElementById('f-cat').value;
+    const unit = document.getElementById('f-unit').value.trim();
+    if (!name || !cat || !unit) { showToast('All fields are required', 'warning'); return; }
+    await api.post('/ingredients', { Ingredient_Name: name, Category_ID: parseInt(cat), Unit: unit });
+    closeModal();
+    showToast('Ingredient created — stock auto-initialised at 0', 'success');
+    load();
+  }
+});
+
+function openEdit(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  openModal({
+    title: 'Edit Ingredient',
+    body: buildForm(row),
+    submitLabel: 'Update',
+    onSubmit: async () => {
+      const name = document.getElementById('f-name').value.trim();
+      const cat  = document.getElementById('f-cat').value;
+      const unit = document.getElementById('f-unit').value.trim();
+      if (!name || !cat || !unit) { showToast('All fields are required', 'warning'); return; }
+      await api.put(`/ingredients/${id}`, { Ingredient_Name: name, Category_ID: parseInt(cat), Unit: unit });
+      closeModal();
+      showToast('Ingredient updated', 'success');
+      load();
+    }
+  });
+}
+
+function doDelete(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  confirmDelete(row.Ingredient_Name, async () => {
+    await api.del(`/ingredients/${id}`);
+    showToast('Ingredient deleted', 'success');
+    load();
+  });
+}
+
+function applyFilters() {
+  const q   = document.getElementById('search').value.toLowerCase();
+  const cat = document.getElementById('cat-filter').value;
+  render(allData.filter(r =>
+    (!q   || r.Ingredient_Name.toLowerCase().includes(q)) &&
+    (!cat || r.Category_ID == cat)
+  ));
+}
+
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('cat-filter').addEventListener('change', applyFilters);
+
+load();
+</script>
+</body>
+</html>

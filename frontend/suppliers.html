@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Suppliers — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Suppliers</h1>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-primary" id="add-btn">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+          Add Supplier
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+              <input type="text" class="search-input" id="search" placeholder="Search by name or contact…">
+            </div>
+            <span class="text-muted" id="count-label" style="font-size:12px"></span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px">ID</th>
+                <th>Supplier Name</th>
+                <th>Contact</th>
+                <th class="th-right" style="width:110px">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allData = [];
+const dataMap = new Map();
+
+async function load() {
+  document.getElementById('table-body').innerHTML = skeletonRows(4);
+  try {
+    allData = await api.get('/suppliers');
+    dataMap.clear();
+    allData.forEach(r => dataMap.set(r.Supplier_ID, r));
+    render(allData);
+  } catch(e) {
+    showToast('Failed to load suppliers: ' + e.message, 'error');
+    document.getElementById('table-body').innerHTML = emptyState('Failed to load', e.message);
+  }
+}
+
+function render(data) {
+  const tbody = document.getElementById('table-body');
+  document.getElementById('count-label').textContent = `${data.length} record${data.length !== 1 ? 's' : ''}`;
+  tbody.innerHTML = data.length
+    ? data.map(r => `
+        <tr>
+          <td class="id-cell">#${r.Supplier_ID}</td>
+          <td class="fw-500">${r.Supplier_Name}</td>
+          <td class="td-mono" style="font-size:12px">${r.Contact}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit" onclick="openEdit(${r.Supplier_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 2l3 3-9 9H2v-3L11 2z"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-sm btn-icon" title="Delete" onclick="doDelete(${r.Supplier_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h4M2 4h12M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`).join('')
+    : emptyState('No suppliers found', 'Click "Add Supplier" to create one');
+}
+
+function esc(str) {
+  return String(str).replace(/"/g, '&quot;');
+}
+
+function supplierForm(data = {}) {
+  return `
+    <div class="form-group">
+      <label class="form-label">Supplier Name <span class="required">*</span></label>
+      <input type="text" class="form-control" id="f-name" value="${esc(data.Supplier_Name || '')}" placeholder="e.g. FreshFarms Wholesale" maxlength="100">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Contact Number <span class="required">*</span></label>
+      <input type="text" class="form-control" id="f-contact" value="${esc(data.Contact || '')}" placeholder="+91 98400 12345" maxlength="20">
+      <div class="form-hint">Phone number or email address</div>
+    </div>`;
+}
+
+document.getElementById('add-btn').onclick = () => openModal({
+  title: 'New Supplier',
+  body: supplierForm(),
+  submitLabel: 'Create',
+  onSubmit: async () => {
+    const name    = document.getElementById('f-name').value.trim();
+    const contact = document.getElementById('f-contact').value.trim();
+    if (!name || !contact) { showToast('All fields are required', 'warning'); return; }
+    await api.post('/suppliers', { Supplier_Name: name, Contact: contact });
+    closeModal();
+    showToast('Supplier created', 'success');
+    load();
+  }
+});
+
+function openEdit(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  openModal({
+    title: 'Edit Supplier',
+    body: supplierForm(row),
+    submitLabel: 'Update',
+    onSubmit: async () => {
+      const name    = document.getElementById('f-name').value.trim();
+      const contact = document.getElementById('f-contact').value.trim();
+      if (!name || !contact) { showToast('All fields are required', 'warning'); return; }
+      await api.put(`/suppliers/${id}`, { Supplier_Name: name, Contact: contact });
+      closeModal();
+      showToast('Supplier updated', 'success');
+      load();
+    }
+  });
+}
+
+function doDelete(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  confirmDelete(row.Supplier_Name, async () => {
+    await api.del(`/suppliers/${id}`);
+    showToast('Supplier deleted', 'success');
+    load();
+  });
+}
+
+document.getElementById('search').addEventListener('input', function() {
+  const q = this.value.toLowerCase();
+  render(q ? allData.filter(r =>
+    r.Supplier_Name.toLowerCase().includes(q) ||
+    r.Contact.toLowerCase().includes(q)
+  ) : allData);
+});
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Categories — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Categories</h1>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-primary" id="add-btn">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+          Add Category
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+              <input type="text" class="search-input" id="search" placeholder="Search categories…">
+            </div>
+            <span class="text-muted" id="count-label" style="font-size:12px"></span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:60px">ID</th>
+                <th>Category Name</th>
+                <th class="th-right" style="width:120px">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allData = [];
+
+// BUG FIX: Store data in a Map keyed by ID so onclick handlers look up
+// by ID rather than embedding raw strings in HTML attributes.
+// This prevents apostrophes / quotes in names from breaking the attribute.
+const dataMap = new Map();
+
+async function load() {
+  document.getElementById('table-body').innerHTML = skeletonRows(3);
+  try {
+    allData = await api.get('/categories');
+    dataMap.clear();
+    allData.forEach(r => dataMap.set(r.Category_ID, r));
+    render(allData);
+  } catch(e) {
+    showToast('Failed to load categories: ' + e.message, 'error');
+    document.getElementById('table-body').innerHTML = emptyState('Failed to load', e.message);
+  }
+}
+
+function render(data) {
+  const tbody = document.getElementById('table-body');
+  document.getElementById('count-label').textContent = `${data.length} record${data.length !== 1 ? 's' : ''}`;
+  tbody.innerHTML = data.length
+    ? data.map(r => `
+        <tr>
+          <td class="id-cell">#${r.Category_ID}</td>
+          <td class="fw-500">${r.Category_Name}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit" onclick="openEdit(${r.Category_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 2l3 3-9 9H2v-3L11 2z"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-sm btn-icon" title="Delete" onclick="doDelete(${r.Category_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h4M2 4h12M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`).join('')
+    : emptyState('No categories found', 'Click "Add Category" to create one');
+}
+
+function categoryForm(name = '') {
+  return `
+    <div class="form-group">
+      <label class="form-label">Category Name <span class="required">*</span></label>
+      <input type="text" class="form-control" id="f-name" placeholder="e.g. Vegetables" value="${name.replace(/"/g, '&quot;')}" maxlength="50">
+      <div class="form-hint">Max 50 characters</div>
+    </div>`;
+}
+
+document.getElementById('add-btn').onclick = () => openModal({
+  title: 'New Category',
+  body: categoryForm(),
+  submitLabel: 'Create',
+  onSubmit: async () => {
+    const name = document.getElementById('f-name').value.trim();
+    if (!name) { showToast('Category name is required', 'warning'); return; }
+    await api.post('/categories', { Category_Name: name });
+    closeModal();
+    showToast('Category created successfully', 'success');
+    load();
+  }
+});
+
+function openEdit(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  openModal({
+    title: 'Edit Category',
+    body: categoryForm(row.Category_Name),
+    submitLabel: 'Update',
+    onSubmit: async () => {
+      const newName = document.getElementById('f-name').value.trim();
+      if (!newName) { showToast('Category name is required', 'warning'); return; }
+      await api.put(`/categories/${id}`, { Category_Name: newName });
+      closeModal();
+      showToast('Category updated', 'success');
+      load();
+    }
+  });
+}
+
+function doDelete(id) {
+  const row = dataMap.get(id);
+  if (!row) return;
+  confirmDelete(row.Category_Name, async () => {
+    await api.del(`/categories/${id}`);
+    showToast('Category deleted', 'success');
+    load();
+  });
+}
+
+document.getElementById('search').addEventListener('input', function() {
+  const q = this.value.toLowerCase();
+  render(q ? allData.filter(r => r.Category_Name.toLowerCase().includes(q)) : allData);
+});
+
+load();
+</script>
+</body>
+</html>

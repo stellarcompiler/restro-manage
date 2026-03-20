@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stock — RestoDB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">Stock Management</h1>
+      </div>
+      <div class="topbar-right">
+        <span id="alert-badge" class="badge badge-out badge-no-dot" style="display:none;font-size:11.5px"></span>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <!-- Status filter tabs -->
+        <div class="tab-bar" id="tab-bar">
+          <button class="tab-btn active" data-filter="all" onclick="setTab(this,'all')">
+            All <span class="tab-count" id="cnt-all">0</span>
+          </button>
+          <button class="tab-btn" data-filter="OK" onclick="setTab(this,'OK')">
+            <span class="badge badge-ok" style="font-size:10px">OK</span>
+            <span class="tab-count" id="cnt-ok">0</span>
+          </button>
+          <button class="tab-btn" data-filter="Low" onclick="setTab(this,'Low')">
+            <span class="badge badge-low" style="font-size:10px">Low</span>
+            <span class="tab-count" id="cnt-low">0</span>
+          </button>
+          <button class="tab-btn" data-filter="Out" onclick="setTab(this,'Out')">
+            <span class="badge badge-out" style="font-size:10px">Out</span>
+            <span class="tab-count" id="cnt-out">0</span>
+          </button>
+        </div>
+
+        <!-- Toolbar -->
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+              <input type="text" class="search-input" id="search" placeholder="Search ingredient…">
+            </div>
+            <select class="filter-select" id="cat-filter">
+              <option value="">All categories</option>
+            </select>
+            <span class="text-muted" id="count-label" style="font-size:12px"></span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px">ID</th>
+                <th>Ingredient</th>
+                <th>Category</th>
+                <th>Unit</th>
+                <th class="th-right">Available</th>
+                <th class="th-right">Reorder At</th>
+                <th class="th-center">Status</th>
+                <th>Last Updated</th>
+                <th class="th-right" style="width:180px">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal-box" id="modal-box"></div></div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let allData = [];
+let activeFilter = 'all';
+let categories = [];
+const dataMap = new Map();
+
+async function load() {
+  document.getElementById('table-body').innerHTML = skeletonRows(9);
+  try {
+    [allData, categories] = await Promise.all([
+      api.get('/stocks/detailed'),
+      api.get('/categories')
+    ]);
+
+    dataMap.clear();
+    allData.forEach(r => dataMap.set(r.Stock_ID, r));
+
+    const cf = document.getElementById('cat-filter');
+    cf.querySelectorAll('option:not([value=""])').forEach(o => o.remove());
+    categories.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c.Category_ID;
+      o.textContent = c.Category_Name;
+      cf.appendChild(o);
+    });
+
+    updateCounts();
+    applyFilters();
+
+    const outCount = allData.filter(r => r.Status === 'Out').length;
+    const lowCount = allData.filter(r => r.Status === 'Low').length;
+    const badge = document.getElementById('alert-badge');
+    if (outCount + lowCount > 0) {
+      badge.style.display = '';
+      badge.textContent = `${outCount} out · ${lowCount} low`;
+    } else {
+      badge.style.display = 'none';
+    }
+  } catch(e) {
+    showToast('Failed to load stock: ' + e.message, 'error');
+    document.getElementById('table-body').innerHTML = emptyState('Failed to load', e.message);
+  }
+}
+
+function updateCounts() {
+  document.getElementById('cnt-all').textContent  = allData.length;
+  document.getElementById('cnt-ok').textContent   = allData.filter(r => r.Status === 'OK').length;
+  document.getElementById('cnt-low').textContent  = allData.filter(r => r.Status === 'Low').length;
+  document.getElementById('cnt-out').textContent  = allData.filter(r => r.Status === 'Out').length;
+}
+
+function setTab(el, filter) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  activeFilter = filter;
+  applyFilters();
+}
+
+function applyFilters() {
+  const q   = document.getElementById('search').value.toLowerCase();
+  const cat = document.getElementById('cat-filter').value;
+  const filtered = allData.filter(r =>
+    (activeFilter === 'all' || r.Status === activeFilter) &&
+    (!q   || r.Ingredient_Name.toLowerCase().includes(q)) &&
+    (!cat || r.Category_ID == cat)
+  );
+  render(filtered);
+}
+
+function fmtTimestamp(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) +
+    ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+}
+
+function render(data) {
+  const tbody = document.getElementById('table-body');
+  document.getElementById('count-label').textContent = `${data.length} record${data.length !== 1 ? 's' : ''}`;
+  tbody.innerHTML = data.length
+    ? data.map(r => `
+        <tr class="${r.Status === 'Out' ? 'row-out' : r.Status === 'Low' ? 'row-low' : ''}">
+          <td class="id-cell">#${r.Stock_ID}</td>
+          <td class="fw-500">${r.Ingredient_Name}</td>
+          <td class="td-muted" style="font-size:12px">${r.Category_Name || '—'}</td>
+          <td class="td-mono td-muted">${r.Unit}</td>
+          <td class="td-right td-mono" style="font-weight:500;color:${r.Status === 'Out' ? 'var(--out-text)' : r.Status === 'Low' ? 'var(--low-text)' : 'var(--text-primary)'}">
+            ${fmtNum(r.Available_Quantity, 2)}
+          </td>
+          <td class="td-right td-mono td-muted">${fmtNum(r.Reorder_Level, 2)}</td>
+          <td class="td-center">${statusBadge(r.Status)}</td>
+          <td class="td-muted" style="font-size:11.5px">${fmtTimestamp(r.Last_Updated)}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-ghost btn-sm" onclick="openAdjust(${r.Stock_ID})">
+                ±&nbsp;Adjust
+              </button>
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit levels" onclick="openEdit(${r.Stock_ID})">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 2l3 3-9 9H2v-3L11 2z"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>`).join('')
+    : emptyState('No stock entries found', 'Add ingredients to automatically create stock entries');
+}
+
+function openEdit(stockId) {
+  const row = dataMap.get(stockId);
+  if (!row) return;
+  openModal({
+    title: 'Edit Stock Levels',
+    body: `
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Available Quantity <span class="required">*</span></label>
+          <input type="number" class="form-control" id="f-qty" value="${row.Available_Quantity}" min="0" step="0.01">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reorder Level</label>
+          <input type="number" class="form-control" id="f-reorder" value="${row.Reorder_Level}" min="0" step="0.01">
+          <div class="form-hint">Alert triggers at or below this value</div>
+        </div>
+      </div>`,
+    submitLabel: 'Update',
+    onSubmit: async () => {
+      const newQty     = parseFloat(document.getElementById('f-qty').value);
+      const newReorder = parseFloat(document.getElementById('f-reorder').value || 0);
+      if (isNaN(newQty) || newQty < 0) { showToast('Quantity must be ≥ 0', 'warning'); return; }
+      await api.put(`/stocks/${stockId}`, {
+        Ingredient_ID:      row.Ingredient_ID,
+        Available_Quantity: newQty,
+        Reorder_Level:      newReorder
+      });
+      closeModal();
+      showToast('Stock levels updated', 'success');
+      load();
+    }
+  });
+}
+
+function openAdjust(stockId) {
+  const row = dataMap.get(stockId);
+  if (!row) return;
+  openModal({
+    title: `Adjust — ${row.Ingredient_Name}`,
+    size: 'sm',
+    body: `
+      <div class="form-group">
+        <label class="form-label">Current quantity</label>
+        <div class="td-mono fw-500" style="font-size:18px;padding:6px 0">${fmtNum(row.Available_Quantity, 2)} <span style="font-size:13px;font-weight:400;color:var(--text-muted)">${row.Unit}</span></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Delta (+ to add, − to consume) <span class="required">*</span></label>
+        <input type="number" class="form-control" id="f-delta" placeholder="+10 or -5" step="0.01">
+        <div class="form-hint">Result floors at 0 — stock cannot go negative</div>
+      </div>`,
+    submitLabel: 'Apply',
+    onSubmit: async () => {
+      const delta = parseFloat(document.getElementById('f-delta').value);
+      if (isNaN(delta)) { showToast('Enter a valid number', 'warning'); return; }
+      const result = await api.patch(`/stocks/${stockId}/adjust`, { delta });
+      closeModal();
+      showToast(`Stock adjusted → ${fmtNum(result.Available_Quantity, 2)} ${row.Unit}`, 'success');
+      load();
+    }
+  });
+}
+
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('cat-filter').addEventListener('change', applyFilters);
+
+load();
+</script>
+</body>
+</html>
