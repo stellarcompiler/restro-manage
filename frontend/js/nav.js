@@ -1,6 +1,11 @@
 /**
  * js/nav.js
  * Builds the sidebar and marks the active page.
+ *
+ * LOGO — place your image at:
+ *   frontend/assets/logo.jpg
+ * Supported formats: .jpg, .jpeg, .png, .webp, .svg
+ * Recommended size: at least 52×52 px (displayed at 26×26, 2× for retina)
  */
 
 const NAV_ITEMS = [
@@ -61,10 +66,19 @@ function buildNav() {
   sidebar.innerHTML = `
     <a class="sidebar-logo" href="index.html">
       <div class="sidebar-logo-mark">
-        <svg viewBox="0 0 14 14"><path d="M7 1C3.7 1 1 3.7 1 7s2.7 6 6 6 6-2.7 6-6-2.7-6-6-6zm0 2c.8 0 1.5.2 2.1.6L3.6 9.1C3.2 8.5 3 7.8 3 7c0-2.2 1.8-4 4-4zm0 8c-.8 0-1.5-.2-2.1-.6l5.5-5.5c.4.6.6 1.3.6 2.1 0 2.2-1.8 4-4 4z"/></svg>
+        <img
+          src="assets/logo.png"
+          alt="RestoDB logo"
+          onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"
+          style="width:60px;height:60px;object-fit:cover;border-radius:4px;display:block;"
+        >
+        <svg
+          viewBox="0 0 14 14"
+          style="display:none;width:14px;height:14px;fill:#fff"
+        ><path d="M7 1C3.7 1 1 3.7 1 7s2.7 6 6 6 6-2.7 6-6-2.7-6-6-6zm0 2c.8 0 1.5.2 2.1.6L3.6 9.1C3.2 8.5 3 7.8 3 7c0-2.2 1.8-4 4-4zm0 8c-.8 0-1.5-.2-2.1-.6l5.5-5.5c.4.6.6 1.3.6 2.1 0 2.2-1.8 4-4 4z"/></svg>
       </div>
       <div>
-        <div class="sidebar-logo-text">RestoDB</div>
+        <div class="sidebar-logo-text">Pantry</div>
         <div class="sidebar-logo-sub">Inventory DBMS</div>
       </div>
     </a>
